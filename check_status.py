@@ -8,6 +8,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -31,9 +32,15 @@ URL = "https://aion2.gaming.tools/server-status"
 STATE_FILE = Path("state.json")
 HEADERS = {"User-Agent": "aion2-status-discord-bot (personal use; polls every 5 min)"}
 
-# One or more webhook URLs in the DISCORD_WEBHOOK_URL secret, separated by
-# commas, spaces or new lines.
-WEBHOOKS = [u for u in re.split(r"[,\s]+", os.environ["DISCORD_WEBHOOK_URL"]) if u]
+# One or more webhook URLs in the DISCORD_WEBHOOK_URL secret, one per line
+# (commas or spaces also work). Each webhook gets its own status message.
+# A forum/thread webhook can end in ?thread_id=123 to post into that thread.
+# Duplicates are ignored, so the same channel never gets two embeds.
+WEBHOOKS = list(dict.fromkeys(
+    u for u in re.split(r"[,\s]+", os.environ["DISCORD_WEBHOOK_URL"]) if u))
+if not WEBHOOKS:
+    sys.exit("DISCORD_WEBHOOK_URL is empty.")
+print(f"Sending to {len(WEBHOOKS)} webhook(s).")
 for _u in WEBHOOKS:
     print(f"::add-mask::{_u}")   # make sure each URL is hidden in public logs
 
@@ -117,15 +124,25 @@ def hook_key(webhook):
     return hashlib.sha256(webhook.encode()).hexdigest()[:8]
 
 
+def split_webhook(webhook, path=""):
+    """Returns (url, params) with any ?thread_id=... kept as a query param, so
+    /messages/<id> is added to the path and not after the query string."""
+    parts = urlsplit(webhook)
+    url = urlunsplit(parts._replace(path=parts.path.rstrip("/") + path, query=""))
+    return url, dict(parse_qsl(parts.query))
+
+
 def upsert_message(webhook, embed, message_id):
     """Edit the existing message, or post a new one. Returns the message ID."""
     payload = {"embeds": [embed], "allowed_mentions": NO_MENTIONS}
     if message_id:
-        r = requests.patch(f"{webhook}/messages/{message_id}", json=payload, timeout=30)
+        url, params = split_webhook(webhook, f"/messages/{message_id}")
+        r = requests.patch(url, params=params, json=payload, timeout=30)
         if r.status_code != 404:       # 404 = message was deleted, so post a new one
             r.raise_for_status()
             return message_id
-    r = requests.post(webhook, params={"wait": "true"}, json=payload, timeout=30)
+    url, params = split_webhook(webhook)
+    r = requests.post(url, params={**params, "wait": "true"}, json=payload, timeout=30)
     r.raise_for_status()
     return r.json()["id"]
 
@@ -133,15 +150,17 @@ def upsert_message(webhook, embed, message_id):
 def delete_message(webhook, message_id):
     if not message_id:
         return
-    r = requests.delete(f"{webhook}/messages/{message_id}", timeout=30)
+    url, params = split_webhook(webhook, f"/messages/{message_id}")
+    r = requests.delete(url, params=params, timeout=30)
     if r.status_code not in (204, 404):   # 404 = already deleted
         r.raise_for_status()
 
 
 def send_notification(webhook, text):
+    url, params = split_webhook(webhook)
     r = requests.post(
-        webhook,
-        params={"wait": "true"},
+        url,
+        params={**params, "wait": "true"},
         json={"content": text, "allowed_mentions": NO_MENTIONS},
         timeout=30,
     )

@@ -30,6 +30,9 @@ jobs:
         run: python check_status.py
 
       - name: Save state
+        # Runs even when one webhook failed, so the message IDs of the
+        # webhooks that worked are saved and they aren't re-posted next run.
+        if: ${{ !cancelled() }}
         run: |
           git config user.name "status-bot"
           git config user.email "status-bot@users.noreply.github.com"
