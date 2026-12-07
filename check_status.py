@@ -4,6 +4,7 @@ embed up to date, in one or more Discord channels (via webhooks)."""
 import hashlib
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -48,12 +49,41 @@ COLORS = {"online": 0x57F287, "maintenance": 0xFEE75C, "offline": 0xED4245}
 ICONS = {"online": "🟢", "maintenance": "🟠", "offline": "🔴"}
 NO_MENTIONS = {"parse": []}
 
+# Retrying the status page. The site sometimes answers 403 Forbidden (bot
+# protection) or has a brief hiccup; a short wait usually fixes it. The delays
+# are kept small so a run finishes well inside the 5-minute check interval.
+FETCH_RETRY_DELAYS = [5, 15, 30]   # seconds to wait before attempts 2, 3, 4
+TRANSIENT_STATUS = {403, 408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
+
+
+class FetchFailed(Exception):
+    """The status page could not be loaded, even after retrying."""
+
+
+def fetch_page():
+    """Gets the status page HTML, retrying with backoff on transient errors.
+    Raises FetchFailed if every attempt fails."""
+    attempts = len(FETCH_RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = requests.get(URL, headers=HEADERS, timeout=30)
+            if resp.status_code not in TRANSIENT_STATUS:
+                resp.raise_for_status()      # other errors (e.g. 404) aren't retried
+                return resp.text
+            reason = f"HTTP {resp.status_code}"
+        except (requests.ConnectionError, requests.Timeout) as e:
+            reason = type(e).__name__
+        if attempt == attempts:
+            raise FetchFailed(f"{reason} after {attempts} attempts")
+        delay = FETCH_RETRY_DELAYS[attempt - 1] + random.uniform(0, 3)
+        print(f"Status page attempt {attempt}/{attempts} failed ({reason}); "
+              f"retrying in {delay:.0f}s.")
+        time.sleep(delay)
+
 
 def fetch_server():
     """Returns our server's status plus how many servers in the region are online."""
-    resp = requests.get(URL, headers=HEADERS, timeout=30)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
+    soup = BeautifulSoup(fetch_page(), "html.parser")
 
     mine, seen = None, set()
     region_online = region_total = 0
@@ -169,7 +199,13 @@ def send_notification(webhook, text):
 
 
 def main():
-    current = fetch_server()
+    try:
+        current = fetch_server()
+    except FetchFailed as e:
+        # Leave the embed and state.json untouched; the next run will try again.
+        print(f"::warning::Could not load the status page ({e}). "
+              f"Skipping this run without changing anything.")
+        return
     print(f"Status: {current['status']} | "
           f"region online: {current['region_online']}/{current['region_total']}")
     prev = json.loads(STATE_FILE.read_text()) if STATE_FILE.exists() else {}
