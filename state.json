@@ -6,16 +6,12 @@
     "983c554a": {
       "message_id": "1564978282074472599",
       "status": "Maintenance",
-      "recovering": false,
-      "notify_id": "1583004656517259396",
-      "notify_at": 1797488120
+      "recovering": false
     },
     "5f15d967": {
       "message_id": "1579476410324623522",
       "status": "Maintenance",
-      "recovering": false,
-      "notify_id": "1583004658941567048",
-      "notify_at": 1797488120
+      "recovering": false
     }
   }
 }
