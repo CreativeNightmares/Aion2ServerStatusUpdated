@@ -1,21 +1,21 @@
 {
-  "status": "Maintenance",
-  "down_since": 1798007436,
-  "region_down": true,
+  "status": "Online",
+  "down_since": null,
+  "region_down": false,
   "hooks": {
     "983c554a": {
       "message_id": "1564978282074472599",
-      "status": "Maintenance",
-      "recovering": true,
-      "notify_id": "1585228129688100986",
-      "notify_at": 1798018237
+      "status": "Online",
+      "recovering": false,
+      "notify_id": "1585230597909913642",
+      "notify_at": 1798018826
     },
     "5f15d967": {
       "message_id": "1579476410324623522",
-      "status": "Maintenance",
-      "recovering": true,
-      "notify_id": "1585228132598812704",
-      "notify_at": 1798018237
+      "status": "Online",
+      "recovering": false,
+      "notify_id": "1585230600556646596",
+      "notify_at": 1798018826
     }
   }
 }
